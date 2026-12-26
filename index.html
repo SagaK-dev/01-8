@@ -2,7 +2,34 @@
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NEON LANE — 01-8</title>
 <style>
 :root{color-scheme:dark;--bg:#081021;--card:#111f36;--accent:#5df8da;--pink:#ff708f;--text:#e8f2ff}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0,#223350 0,var(--bg) 65%);color:var(--text);font:16px system-ui,sans-serif;min-height:100svh}main{max-width:620px;margin:auto;padding:24px 16px}h1{font-size:clamp(2rem,8vw,3.7rem);letter-spacing:.05em;margin:3px 0 4px;color:var(--accent)}.eyebrow{font-size:.75rem;letter-spacing:.23em;color:#a9c4d8}p{line-height:1.5;color:#b9cedf}header{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}.metrics{display:flex;gap:8px;margin:14px 0}.metric{background:var(--card);border:1px solid #334660;border-radius:12px;padding:10px 16px;flex:1;color:#b9cedf;font-size:.82rem}.metric strong{display:block;font-size:1.35rem;color:white}canvas{display:block;width:100%;max-height:57svh;height:auto;aspect-ratio:4/5;background:#080d18;border:1px solid #3b5771;border-radius:16px;touch-action:none}button,select{font:inherit;border-radius:12px;border:1px solid #467088;background:var(--card);color:white;padding:12px 16px;min-height:48px}button{cursor:pointer}button:focus-visible,select:focus-visible,canvas:focus-visible{outline:3px solid var(--accent);outline-offset:3px}button:active{transform:translateY(2px)}#start{background:var(--accent);color:#07231e;font-weight:800;flex:1}#controls{display:flex;gap:8px;margin:10px 0}#controls button{flex:1;font-size:1.3rem}#status{min-height:1.5em;font-weight:bold;color:var(--accent)}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}small{color:#a9c4d8}
-</style></head><body><main><span class="eyebrow">SAGA ARCADE / 01-8</span><h1>NEON LANE</h1><p>3本のレーンを切り替え、赤い障害物を避け続けよう。生存時間がスコアになります。</p>
+
+/* The intrinsic 360:450 ratio is preserved; compact mode keeps all gameplay controls in view. */
+canvas{width:min(100%,420px);height:auto;max-height:none;aspect-ratio:4/5;margin-inline:auto}
+.row button,.row select,.metric strong{white-space:nowrap}.metric{min-width:0}.metric strong{overflow:hidden;text-overflow:ellipsis}
+#controls button{min-width:0;white-space:nowrap}
+@media(max-height:850px){
+ main.playing{padding:6px 8px;max-width:620px}
+ main.playing .eyebrow,main.playing h1,main.playing .intro,main.playing small{display:none}
+ main.playing .metrics{margin:4px 0;gap:4px}
+ main.playing .metric{padding:5px 8px;font-size:.7rem;border-radius:8px}
+ main.playing .metric strong{font-size:1.1rem}
+ main.playing .row{gap:4px;flex-wrap:nowrap}
+ main.playing .row button,main.playing .row select{padding:7px 8px;min-height:36px;font-size:.82rem;border-radius:8px;min-width:0}
+ main.playing .row label{font-size:.78rem;white-space:nowrap}
+ main.playing #status{margin:5px 0;min-height:1.25em;line-height:1.25;font-size:.85rem}
+ main.playing canvas{width:min(100%,420px,calc(80svh - 144px))}
+ main.playing #controls{margin:4px 0;gap:6px}
+ main.playing #controls button{min-height:38px;padding:5px 10px;font-size:1rem}
+}
+@media(max-height:500px) and (orientation:landscape){
+ main.playing{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto 1fr;gap:4px 8px;align-items:start;max-width:720px}
+ main.playing canvas{grid-column:1;grid-row:1 / span 4;width:min(100%,calc(80svh - 12px));align-self:start}
+ main.playing .metrics{grid-column:2;grid-row:1}
+ main.playing .row{grid-column:2;grid-row:2;flex-wrap:wrap}
+ main.playing #status{grid-column:2;grid-row:3}
+ main.playing #controls{grid-column:2;grid-row:4;align-self:start}
+}
+</style></head><body><main id="game"><span class="eyebrow">SAGA ARCADE / 01-8</span><h1>NEON LANE</h1><p class="intro">3本のレーンを切り替え、赤い障害物を避け続けよう。生存時間がスコアになります。</p>
 <div class="metrics"><div class="metric">SCORE<strong id="score">0</strong></div><div class="metric">BEST<strong id="best">0</strong></div><div class="metric">SPEED<strong id="speed">1.0×</strong></div></div>
 <div class="row"><label for="difficulty">難易度</label><select id="difficulty"><option value="easy">ゆっくり</option><option value="normal" selected>ふつう</option><option value="hard">むずかしい</option></select><button id="start">スタート</button><button id="pause">一時停止</button></div>
 <p id="status" role="status" aria-live="polite">スタートを押して開始</p>
@@ -12,15 +39,15 @@
 <script>
 'use strict';
 const W=360,H=450,playerY=390,lanes=[72,180,288],$=id=>document.getElementById(id),ctx=$('field').getContext('2d'),modes={easy:0.75,normal:1,hard:1.3};
-let state={mode:'idle',lane:1,elapsed:0,blocks:[],spawn:0,last:0,factor:1},best=0;try{best=Math.max(0,Number(localStorage.getItem('neon-lane-best'))||0)}catch{}$('best').textContent=best;
+let state={mode:'idle',lane:1,elapsed:0,blocks:[],spawn:0,last:0,factor:1},best=0;try{const raw=localStorage.getItem('neon-lane-best'),value=Number(raw);if(raw!==null&&raw.trim()!==''&&Number.isSafeInteger(value)&&value>=0)best=value}catch{}$('best').textContent=best;
 function move(direction){if(state.mode==='running'){state.lane=Math.min(2,Math.max(0,state.lane+direction));draw()}}
-function start(){state={mode:'running',lane:1,elapsed:0,blocks:[],spawn:.4,last:0,factor:modes[$('difficulty').value]||1};$('status').textContent='障害物を避けろ！';$('start').textContent='リスタート';$('pause').textContent='一時停止';updateMetrics();draw();$('field').focus({preventScroll:true})}
-function pause(){if(state.mode==='running'){state.mode='paused';$('status').textContent='一時停止中';$('pause').textContent='再開'}else if(state.mode==='paused'){state.mode='running';state.last=0;$('status').textContent='障害物を避けろ！';$('pause').textContent='一時停止'}}
+function start(){$('game').classList.add('playing');window.scrollTo(0,0);state={mode:'running',lane:1,elapsed:0,blocks:[],spawn:.4,last:0,factor:modes[$('difficulty').value]||1};$('status').textContent='障害物を避けろ！';$('start').textContent='リスタート';$('pause').textContent='一時停止';updateMetrics();draw();$('field').focus({preventScroll:true})}
+function pause(){if(state.mode==='running'){state.mode='paused';$('status').textContent='一時停止中';$('pause').textContent='再開'}else if(state.mode==='paused'){state.mode='running';state.last=0;$('status').textContent='障害物を避けろ！';$('pause').textContent='一時停止';$('field').focus({preventScroll:true})}}
 function end(){state.mode='over';const points=Math.floor(state.elapsed*10);if(points>best){best=points;try{localStorage.setItem('neon-lane-best',best)}catch{}}updateMetrics();$('status').textContent='ゲームオーバー！ スコア '+points;$('start').textContent='もう一度';$('pause').textContent='一時停止'}
 function speed(){return Math.min(2.65,state.factor*(1+state.elapsed/38))}
 function updateMetrics(){$('score').textContent=Math.floor(state.elapsed*10);$('best').textContent=best;$('speed').textContent=speed().toFixed(1)+'×'}
 function step(dt){state.elapsed+=dt;state.spawn-=dt;if(state.spawn<=0){const lane=Math.floor(Math.random()*3);state.blocks.push({lane,y:-36});state.spawn=Math.max(.42,1.07/speed())}for(const b of state.blocks){b.y+=155*speed()*dt;if(b.lane===state.lane&&b.y+36>playerY&&b.y<playerY+32){end();return}}state.blocks=state.blocks.filter(b=>b.y<H);updateMetrics()}
 function draw(){ctx.clearRect(0,0,W,H);ctx.fillStyle='#101c2c';ctx.fillRect(18,0,324,H);for(let i=1;i<3;i++){ctx.strokeStyle='#416078';ctx.setLineDash([12,12]);ctx.beginPath();ctx.moveTo(18+i*108,0);ctx.lineTo(18+i*108,H);ctx.stroke()}ctx.setLineDash([]);for(const b of state.blocks){ctx.fillStyle='#ff708f';ctx.fillRect(lanes[b.lane]-32,b.y,64,36);ctx.strokeStyle='#ffb8c7';ctx.strokeRect(lanes[b.lane]-32,b.y,64,36)}ctx.fillStyle='#5df8da';ctx.beginPath();ctx.moveTo(lanes[state.lane],playerY);ctx.lineTo(lanes[state.lane]-22,playerY+32);ctx.lineTo(lanes[state.lane]+22,playerY+32);ctx.closePath();ctx.fill();if(state.mode!=='running'){ctx.fillStyle='#061021aa';ctx.fillRect(0,0,W,H);ctx.fillStyle='white';ctx.font='bold 25px system-ui';ctx.textAlign='center';ctx.fillText(state.mode==='over'?'GAME OVER':state.mode==='paused'?'PAUSE':'READY?',W/2,H/2)}}
 function frame(t){if(state.mode==='running'){const dt=state.last?Math.min(.05,(t-state.last)/1000):0;state.last=t;step(dt);draw()}requestAnimationFrame(frame)}
-$('start').addEventListener('click',start);$('pause').addEventListener('click',pause);$('left').addEventListener('click',()=>move(-1));$('right').addEventListener('click',()=>move(1));$('field').addEventListener('pointerdown',e=>{const r=$('field').getBoundingClientRect();move(e.clientX-r.left<r.width/2?-1:1)});document.addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA','BUTTON'].includes(e.target.tagName)||e.target.isContentEditable)return;if(['ArrowLeft','a','A'].includes(e.key)){e.preventDefault();move(-1)}else if(['ArrowRight','d','D'].includes(e.key)){e.preventDefault();move(1)}else if(e.key===' '){e.preventDefault();pause()}});document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.mode==='running')pause()});draw();requestAnimationFrame(frame);
+$('start').addEventListener('click',start);$('pause').addEventListener('click',pause);$('left').addEventListener('click',()=>{move(-1);if(state.mode==='running')$('field').focus({preventScroll:true})});$('right').addEventListener('click',()=>{move(1);if(state.mode==='running')$('field').focus({preventScroll:true})});$('field').addEventListener('pointerdown',e=>{const r=$('field').getBoundingClientRect();move(e.clientX-r.left<r.width/2?-1:1)});document.addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(e.target.tagName)||e.target.isContentEditable)return;if(['ArrowLeft','a','A'].includes(e.key)){e.preventDefault();move(-1)}else if(['ArrowRight','d','D'].includes(e.key)){e.preventDefault();move(1)}else if(e.key===' '){e.preventDefault();pause()}});document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.mode==='running')pause()});if('IntersectionObserver' in window){new IntersectionObserver(entries=>{if(state.mode==='running'&&entries[0].intersectionRatio<.95)pause()},{threshold:[.95]}).observe($('field'))}draw();requestAnimationFrame(frame);
 </script></body></html>
